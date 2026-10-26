@@ -1,304 +1,92 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-<base target="_top">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<style>
-:root{--navy:#14213d;--blue:#2a6fdb;--soft:#eef2f9;--bd:#b9c6df}
-*{box-sizing:border-box}
-body{margin:0;font:14px Roboto,Arial,sans-serif;color:#1d2433;background:#f3f6fb}
-header{background:var(--navy);color:#fff;padding:14px 22px;font-size:20px;font-weight:bold;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
-header small{font-size:12px;font-weight:normal;opacity:.8}
-nav{display:flex;gap:4px;padding:10px 22px 0;border-bottom:2px solid var(--blue);flex-wrap:wrap;background:#fff}
-nav button{border:0;background:var(--soft);padding:11px 20px;border-radius:6px 6px 0 0;cursor:pointer;font-weight:bold;color:var(--navy);font-size:14px}
-nav button.on{background:var(--blue);color:#fff}
-main{max-width:1280px;margin:0 auto;padding:18px 22px}
-.card{background:#fff;border:1px solid var(--bd);border-radius:10px;padding:18px;margin-bottom:16px}
-.card h3{margin:0 0 12px;color:var(--navy);font-size:15px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
-.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
-label{display:block;font-weight:bold;font-size:12px;color:#243b63;margin-bottom:5px}
-input,select,textarea{width:100%;min-height:42px;padding:9px 11px;border:1.5px solid var(--bd);border-radius:6px;font:inherit;font-size:14px;background:#fff;color:#1d2433}
-select{cursor:pointer;text-overflow:ellipsis;padding-right:28px}
-select option{font-size:14px;padding:8px;white-space:normal}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);border-color:var(--blue)}
-textarea{min-height:100px;resize:vertical}
-.wide{grid-column:1/-1}
-.btn{border:0;border-radius:6px;padding:11px 24px;font-weight:bold;cursor:pointer;color:#fff;background:var(--blue);font-size:14px}
-.btn.g{background:#1b9e5a}.btn.x{background:#6c757d}.btn.r{background:#c0392b;padding:6px 12px;font-size:12px}
-.btn:disabled{opacity:.5;cursor:wait}
-.row{display:flex;gap:10px;margin-top:16px;align-items:center;flex-wrap:wrap}
-#msg{margin:0 0 14px;padding:12px 16px;border-radius:8px;display:none;font-weight:bold}
-#msg.ok{display:block;background:#e3f6ea;color:#1b7f3b}#msg.err{display:block;background:#fde8e8;color:#b91c1c}
-.info{background:var(--soft);border-radius:8px;padding:12px 16px;margin:14px 0;line-height:1.7}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
-.kpi{border-radius:10px;color:#fff;padding:12px 14px;text-align:center}
-.kpi b{display:block;font-size:26px;margin-top:4px}.kpi span{font-size:11px;font-weight:bold;letter-spacing:.5px}
-.cw{position:relative;height:300px}
-.tw{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:13px}
-th{background:var(--navy);color:#fff;text-align:left;padding:9px;white-space:nowrap}
-td{padding:8px 9px;border-bottom:1px solid #e3e8f2;vertical-align:top}
-tfoot td{font-weight:bold;background:var(--soft)}
-.num{text-align:right;white-space:nowrap}
-.tag{padding:2px 9px;border-radius:10px;font-size:11px;font-weight:bold}
-.Active{background:#e3f6ea;color:#1b7f3b}.Cancelled{background:#eee;color:#666}
-.hide{display:none}
-.muted{color:#6c757d;font-size:12px}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>HHS Job Allocation</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1d2433;font:15px Arial,sans-serif}
+    header{background:#14213d;color:#fff;padding:16px 22px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    h1{font-size:20px;margin:0}.actions{display:flex;gap:10px;flex-wrap:wrap}
+    a{display:inline-block;padding:10px 15px;border-radius:6px;background:#2a6fdb;color:#fff;text-decoration:none;font-weight:bold}
+    a.secondary{background:#6c757d}.notice{margin:14px auto;max-width:1400px;padding:12px 16px;background:#fff4d6;border:1px solid #e8d28d;border-radius:8px;line-height:1.5}
+    iframe{display:block;width:100%;height:calc(100vh - 130px);min-height:650px;border:0;background:#fff}
+    .hidden{display:none}
+  </style>
 </head>
 <body>
-<header>JOB ALLOCATION <small id="user"></small></header>
-<nav>
-  <button id="t-dash" class="on" onclick="tab('dash')">Dashboard</button>
-  <button id="t-alloc" onclick="tab('alloc')">Allocate Job</button>
-  <button id="t-resch" onclick="tab('resch')">Reschedule Job</button>
-  <button id="t-jobs" onclick="tab('jobs')">Job List</button>
-</nav>
-<main>
-<div id="msg"></div>
-
-<!-- DASHBOARD -->
-<section id="dash">
-  <div class="card">
-    <div class="fgrid">
-      <div><label>Period</label><select id="dpre" onchange="preset()"><option value="week">This week</option><option value="month" selected>This month</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="year">This year</option><option value="custom">Custom</option></select></div>
-      <div><label>From date</label><input type="date" id="df" onchange="custom()"></div>
-      <div><label>To date</label><input type="date" id="dto" onchange="custom()"></div>
-      <div><label>Person</label><select id="dp" onchange="drawDash()"></select></div>
-      <div><label>Job Type</label><select id="dt" onchange="drawDash()"></select></div>
-      <div><label>Campus</label><select id="dc" onchange="drawDash()"></select></div>
-      <div><label>Travel</label><select id="dv" onchange="drawDash()"><option value="">All</option><option>Yes</option><option>No</option></select></div>
-      <div><label>PR #</label><select id="dpr" onchange="drawDash()"><option value="">All</option><option value="with">With PR</option><option value="without">Without PR</option></select></div>
+  <header>
+    <h1>HHS Job Allocation</h1>
+    <div class="actions">
+      <a id="openApp" href="#" target="_blank" rel="noopener">Open app in a new tab</a>
+      <a class="secondary" href="https://accounts.google.com/" target="_blank" rel="noopener">Sign in to Google</a>
     </div>
-    <div class="row" style="margin-top:12px"><button class="btn x" onclick="resetDash()">Reset filters</button><button class="btn x" onclick="loadJobs()">Refresh data</button><span class="muted">KPIs, charts and tables follow these filters (active jobs, by start date).</span></div>
+  </header>
+  <div id="notice" class="notice">
+    <strong>Setup required:</strong> In this file, replace <code>https://script.google.com/macros/s/AKfycbzP2N-d7Lyc9P6OWpEf00bsKbU4ZuYq-ffimJPhuNXJk2IWlcFcCANvJfP5WrmS5NVn/exec</code>
+    with the deployed Google Apps Script Web App URL ending in <code>/exec</code>.
+    Sign in with your authorized HHS Google account. Your existing spreadsheet remains the data store.
   </div>
-  <div class="kpis" id="kpis"></div>
-  <div class="grid">
-    <div class="card"><h3>Jobs per person (by job type)</h3><div class="cw"><canvas id="c1"></canvas></div></div>
-    <div class="card"><h3>Hours by job type</h3><div class="cw"><canvas id="c2"></canvas></div></div>
-    <div class="card"><h3>Jobs by campus</h3><div class="cw" id="c3w"><canvas id="c3"></canvas></div></div>
-    <div class="card"><h3>Jobs per day</h3><div class="cw"><canvas id="c4"></canvas></div></div>
+  <iframe id="appFrame" title="Job Allocation app" class="hidden" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-read; clipboard-write"></iframe>
+  <script>
+    // Replace this placeholder with the deployed Apps Script Web App URL ending in /exec.
+    var APP_URL = '<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>HHS Job Allocation</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1d2433;font:15px Arial,sans-serif}
+    header{background:#14213d;color:#fff;padding:16px 22px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    h1{font-size:20px;margin:0}.actions{display:flex;gap:10px;flex-wrap:wrap}
+    a{display:inline-block;padding:10px 15px;border-radius:6px;background:#2a6fdb;color:#fff;text-decoration:none;font-weight:bold}
+    a.secondary{background:#6c757d}.notice{margin:14px auto;max-width:1400px;padding:12px 16px;background:#fff4d6;border:1px solid #e8d28d;border-radius:8px;line-height:1.5}
+    iframe{display:block;width:100%;height:calc(100vh - 130px);min-height:650px;border:0;background:#fff}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>HHS Job Allocation</h1>
+    <div class="actions">
+      <a id="openApp" href="#" target="_blank" rel="noopener">Open app in a new tab</a>
+      <a class="secondary" href="https://accounts.google.com/" target="_blank" rel="noopener">Sign in to Google</a>
+    </div>
+  </header>
+  <div id="notice" class="notice">
+    <strong>Setup required:</strong> In this file, replace <code>https://script.google.com/a/macros/hhs.edu.pk/s/AKfycby7mgLHeqxxRaSmv-amr8LVvFB1pgrHa5ge71I8wk3e-ajVk5Zizc4sVFcWQpHjyWlM/exec</code>
+    with the deployed Google Apps Script Web App URL ending in <code>/exec</code>.
+    Sign in with your authorized HHS Google account. Your existing spreadsheet remains the data store.
   </div>
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h3 style="margin:0">Travel history (KM and payment)</h3>
-      <div style="width:170px"><select id="tg" onchange="drawDash()"><option value="day">By day</option><option value="week">By week</option><option value="month" selected>By month</option></select></div></div>
-    <div class="cw" style="margin-top:12px"><canvas id="c5"></canvas></div>
-  </div>
-  <div class="grid">
-    <div class="card"><h3>Travel payment by person</h3><div class="cw"><canvas id="c6"></canvas></div></div>
-    <div class="card"><h3>Travel payment summary</h3><div class="tw"><table><thead><tr><th>Staff</th><th class="num">Travel jobs</th><th class="num">Total KM</th><th class="num">Amount payable</th></tr></thead><tbody id="ptb"></tbody><tfoot id="ptf"></tfoot></table></div></div>
-  </div>
-</section>
-
-<!-- ALLOCATE -->
-<section id="alloc" class="card hide">
-  <div class="grid">
-    <div><label>Assigned To *</label><select id="who"></select></div>
-    <div><label>Job Type *</label><select id="type"></select></div>
-    <div><label>Campus (work location) *</label><select id="campus"></select></div>
-    <div><label>Travel Required? *</label><select id="travel" onchange="tgl()"><option>No</option><option>Yes</option></select></div>
-    <div><label>Start Date *</label><input type="date" id="sd"></div>
-    <div><label>Start Time *</label><input type="time" id="st" value="09:00"></div>
-    <div><label>Completion Date *</label><input type="date" id="ed"></div>
-    <div><label>Completion Time *</label><input type="time" id="et" value="17:00"></div>
-    <div class="tv hide"><label>Travel From *</label><input id="from" list="places" placeholder="Type or pick a place"></div>
-    <div class="tv hide"><label>Travel To *</label><input id="to" list="places" placeholder="Type or pick a place"></div>
-    <div class="tv hide"><label>Distance (KM) *</label><input type="number" id="km" min="0" step="0.01"></div>
-    <div><label>PR # (optional)</label><input id="pr"></div>
-    <div class="wide"><label>Job Description *</label><textarea id="desc"></textarea></div>
-  </div>
-  <datalist id="places"></datalist>
-  <div class="row"><button class="btn g" id="subBtn" onclick="submitJob()">SUBMIT JOB</button><button class="btn x" onclick="clearForm()">CLEAR</button></div>
-</section>
-
-<!-- RESCHEDULE -->
-<section id="resch" class="card hide">
-  <div><label>Existing Job * (active jobs that have not started yet)</label><select id="rj" onchange="pick()"></select></div>
-  <div id="rinfo" class="info hide"></div>
-  <div class="grid" style="margin-top:14px">
-    <div><label>New Start Date *</label><input type="date" id="rsd"></div>
-    <div><label>New Start Time *</label><input type="time" id="rst"></div>
-    <div><label>New End Date *</label><input type="date" id="red"></div>
-    <div><label>New End Time *</label><input type="time" id="ret"></div>
-    <div class="wide"><label>Reason *</label><textarea id="reason"></textarea></div>
-  </div>
-  <p class="muted">Overlapping jobs are allowed; the team is emailed about any conflicts. The Job ID is kept. The list is refreshed every time you open this tab.</p>
-  <div class="row"><button class="btn" id="rsBtn" onclick="resch()">RESCHEDULE JOB</button></div>
-</section>
-
-<!-- JOB LIST -->
-<section id="jobs" class="card hide">
-  <div class="fgrid" style="margin-bottom:14px">
-    <div><label>Person</label><select id="fp" onchange="draw()"></select></div>
-    <div><label>Status</label><select id="fs" onchange="draw()"><option>Active</option><option>Cancelled</option><option>All</option></select></div>
-    <div><label>From date</label><input type="date" id="ff" onchange="draw()"></div>
-    <div><label>To date</label><input type="date" id="ft" onchange="draw()"></div>
-    <div><label>Search</label><input id="fq" oninput="draw()" placeholder="Job ID, PR #, text…"></div>
-  </div>
-  <div class="row" style="margin:0 0 10px"><button class="btn x" onclick="loadJobs()">Refresh</button><span id="cnt" class="muted"></span></div>
-  <div class="tw"><table><thead><tr><th>Job ID</th><th>PR #</th><th>Person</th><th>Type</th><th>Start</th><th>End</th><th>Campus</th><th>Travel</th><th>Hrs</th><th>Status</th><th>Description</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
-</section>
-</main>
-
-<script>
-var D = {eligible: []}, JOBS = [], CH = {}, COL = ['#f4b400','#7b61ff','#1a9bd7','#20c997','#ef6c00','#8d6e63','#e64980','#495057'];
-var $ = function (i) { return document.getElementById(i); };
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-function fill(id, arr, first) { $(id).innerHTML = (first != null ? '<option value="">' + first + '</option>' : '') + arr.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join(''); }
-function pad(n) { return ('0' + n).slice(-2); }
-function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-function rs(n) { return 'Rs. ' + Number(n || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
-function show(t, ok) { var m = $('msg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; window.scrollTo(0, 0); }
-function fail(e) { busy(false); show((e && e.message) || String(e), false); }
-function busy(b) { ['subBtn', 'rsBtn'].forEach(function (i) { $(i).disabled = b; }); }
-function tab(n) {
-  ['dash', 'alloc', 'resch', 'jobs'].forEach(function (t) { $(t).classList.toggle('hide', t !== n); $('t-' + t).classList.toggle('on', t === n); });
-  $('msg').className = '';
-  if (n === 'resch') boot();
-  if (n === 'jobs' || n === 'dash') loadJobs();
-}
-function tgl() { var y = $('travel').value === 'Yes'; document.querySelectorAll('.tv').forEach(function (e) { e.classList.toggle('hide', !y); }); }
-
-function boot() {
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (d) {
-    D = d; $('user').textContent = d.user;
-    var keep = ['who','type','campus','dp','dt','dc','fp'].reduce(function (o, i) { o[i] = $(i).value; return o; }, {});
-    fill('who', d.staff, 'Select…'); fill('type', d.types, 'Select…'); fill('campus', d.campuses, 'Select…');
-    fill('dp', d.staff, 'All'); fill('dt', d.types, 'All'); fill('dc', d.campuses, 'All'); fill('fp', d.staff, 'All');
-    Object.keys(keep).forEach(function (i) { $(i).value = keep[i]; });
-    $('places').innerHTML = d.campuses.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
-    var cur = $('rj').value;
-    $('rj').innerHTML = '<option value="">' + (d.eligible.length ? 'Select a job…' : 'No eligible jobs') + '</option>' +
-      d.eligible.map(function (j) { return '<option value="' + esc(j.jobId) + '">' + esc(j.jobId + ' · ' + j.assigned + ' · ' + j.jobType + ' · ' + j.startLabel) + '</option>'; }).join('');
-    $('rj').value = cur; if ($('rj').value !== cur) { $('rinfo').classList.add('hide'); }
-    if (!$('df').value) preset();
-    drawDash();
-  }).apiBootstrap();
-}
-function clearForm() {
-  ['who', 'type', 'campus', 'from', 'to', 'km', 'pr', 'desc'].forEach(function (i) { $(i).value = ''; });
-  $('travel').value = 'No'; tgl(); var t = iso(new Date()); $('sd').value = t; $('ed').value = t;
-}
-function submitJob() {
-  var p = { who: $('who').value, type: $('type').value, campus: $('campus').value, travel: $('travel').value,
-    startDate: $('sd').value, startTime: $('st').value, endDate: $('ed').value, endTime: $('et').value,
-    from: $('from').value.trim(), to: $('to').value.trim(), distance: $('km').value, pr: $('pr').value, desc: $('desc').value };
-  busy(true);
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (r) {
-    busy(false); show(r.message, r.ok); if (r.ok) { clearForm(); boot(); loadJobs(); }
-  }).apiSubmitJob(p);
-}
-function pick() {
-  var j = D.eligible.filter(function (x) { return x.jobId === $('rj').value; })[0], b = $('rinfo');
-  if (!j) { b.classList.add('hide'); return; }
-  b.classList.remove('hide');
-  b.innerHTML = '<b>' + esc(j.jobId) + '</b> · ' + esc(j.assigned) + '<br>' + esc(j.jobType) + ' · ' + esc(j.campus) +
-    '<br>Current: ' + esc(j.startLabel) + ' → ' + esc(j.endLabel) + '<br>' + esc(j.description || '—');
-  var s = j.startInput.split('T'), e = j.endInput.split('T');
-  $('rsd').value = s[0]; $('rst').value = s[1]; $('red').value = e[0]; $('ret').value = e[1];
-}
-function resch() {
-  var id = $('rj').value, s = $('rsd').value + 'T' + $('rst').value, e = $('red').value + 'T' + $('ret').value, r = $('reason').value.trim();
-  if (!id) return show('Select a job first.', false);
-  if (!$('rsd').value || !$('red').value || !$('rst').value || !$('ret').value) return show('Enter new start and end date/time.', false);
-  if (!r) return show('Enter a reason for rescheduling.', false);
-  if (!confirm('Reschedule ' + id + ' to ' + $('rsd').value + ' ' + $('rst').value + ' – ' + $('red').value + ' ' + $('ret').value + '?')) return;
-  busy(true);
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (m) {
-    busy(false); show(m, true); $('reason').value = ''; $('rinfo').classList.add('hide'); $('rj').value = ''; boot(); loadJobs();
-  }).apiReschedule(id, s, e, r);
-}
-
-/* ---------- jobs + list ---------- */
-function loadJobs() { google.script.run.withFailureHandler(fail).withSuccessHandler(function (r) { JOBS = r; draw(); drawDash(); }).apiListJobs(); }
-function draw() {
-  var p = $('fp').value, st = $('fs').value, q = $('fq').value.toLowerCase(), f = $('ff').value, t = $('ft').value;
-  var rows = JOBS.filter(function (j) {
-    return (!p || j.who === p) && (st === 'All' || j.status === st) && (!f || j.sd >= f) && (!t || j.sd <= t) &&
-      (!q || (j.id + ' ' + j.pr + ' ' + j.who + ' ' + j.type + ' ' + j.campus + ' ' + j.desc).toLowerCase().indexOf(q) >= 0);
-  });
-  $('cnt').textContent = rows.length + ' job(s)';
-  $('tb').innerHTML = rows.map(function (j) {
-    return '<tr><td>' + esc(j.id) + '</td><td>' + esc(j.pr || '—') + '</td><td>' + esc(j.who) + '</td><td>' + esc(j.type) + '</td><td>' + esc(j.sl) + '</td><td>' + esc(j.el) +
-      '</td><td>' + esc(j.campus) + '</td><td>' + (j.travel === 'Yes' ? '✈ ' + esc(j.from + ' → ' + j.to) + ' (' + j.km + ' KM, ' + rs(j.amt) + ')' : '—') +
-      '</td><td>' + esc(j.hours) + '</td><td><span class="tag ' + esc(j.status) + '">' + esc(j.status) + '</span></td><td>' + esc(j.desc) + '</td><td>' +
-      (j.status === 'Active' ? '<button class="btn r" onclick="cancelJob(\'' + esc(j.id) + '\')">Cancel</button>' : '') + '</td></tr>';
-  }).join('');
-}
-function cancelJob(id) {
-  if (!confirm('Cancel ' + id + '? This frees the person\'s time slot.')) return;
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (m) { show(m, true); loadJobs(); boot(); }).apiCancelJob(id);
-}
-
-/* ---------- dashboard ---------- */
-function preset() {
-  var v = $('dpre').value, n = new Date(), f, t;
-  if (v === 'custom') return;
-  if (v === 'week') { var m = new Date(n); m.setDate(n.getDate() - ((n.getDay() + 6) % 7)); f = m; t = new Date(m); t.setDate(m.getDate() + 6); }
-  else if (v === 'month') { f = new Date(n.getFullYear(), n.getMonth(), 1); t = new Date(n.getFullYear(), n.getMonth() + 1, 0); }
-  else if (v === 'year') { f = new Date(n.getFullYear(), 0, 1); t = new Date(n.getFullYear(), 11, 31); }
-  else { f = new Date(n); f.setDate(n.getDate() - Number(v)); t = n; }
-  $('df').value = iso(f); $('dto').value = iso(t); drawDash();
-}
-function custom() { $('dpre').value = 'custom'; drawDash(); }
-function resetDash() { ['dp', 'dt', 'dc', 'dv', 'dpr'].forEach(function (i) { $(i).value = ''; }); $('dpre').value = 'month'; preset(); }
-function dj() {
-  var g = function (i) { return $(i).value; };
-  return JOBS.filter(function (j) {
-    return j.status === 'Active' && (!g('dp') || j.who === g('dp')) && (!g('dt') || j.type === g('dt')) && (!g('dc') || j.campus === g('dc')) &&
-      (!g('dv') || j.travel === g('dv')) && (!g('df') || j.sd >= g('df')) && (!g('dto') || j.sd <= g('dto')) &&
-      (!g('dpr') || (g('dpr') === 'with' ? j.pr !== '' : j.pr === ''));
-  });
-}
-function mk(id, cfg) {
-  if (CH[id]) CH[id].destroy();
-  cfg.options = cfg.options || {}; cfg.options.responsive = true; cfg.options.maintainAspectRatio = false;
-  CH[id] = new Chart($(id), cfg);
-}
-function wkKey(s) { var d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
-function drawDash() {
-  if (typeof Chart === 'undefined' || !$('kpis') || !D.staff) return;
-  var J = dj(), tr = J.filter(function (j) { return j.travel === 'Yes'; });
-  var hrs = J.reduce(function (a, j) { return a + j.hours; }, 0), km = tr.reduce(function (a, j) { return a + j.km; }, 0), amt = tr.reduce(function (a, j) { return a + j.amt; }, 0);
-  var persons = {}; J.forEach(function (j) { persons[j.who] = 1; });
-  var k = [['TOTAL JOBS', J.length, '#2a6fdb'], ['TRAVEL JOBS ✈', tr.length, '#f08c00'], ['TOTAL HOURS', hrs.toFixed(1), '#12b886'],
-    ['AVG HOURS / JOB', J.length ? (hrs / J.length).toFixed(1) : '0.0', '#7950f2'], ['PERSONS ENGAGED', Object.keys(persons).length, '#e64980'],
-    ['TRAVEL KM', km.toFixed(1), '#1a9bd7'], ['TRAVEL PAYABLE', rs(amt), '#495057']];
-  $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi" style="background:' + x[2] + '"><span>' + x[0] + '</span><b style="' + (String(x[1]).length > 9 ? 'font-size:19px;padding:6px 0' : '') + '">' + esc(x[1]) + '</b></div>'; }).join('');
-
-  mk('c1', {type: 'bar', data: {labels: D.staff, datasets: D.types.map(function (t, i) { return {label: t, backgroundColor: COL[i % 8],
-    data: D.staff.map(function (s) { return J.filter(function (j) { return j.who === s && j.type === t; }).length; })}; })},
-    options: {scales: {x: {stacked: true}, y: {stacked: true, beginAtZero: true, ticks: {precision: 0}}}, plugins: {legend: {position: 'bottom'}}}});
-  mk('c2', {type: 'doughnut', data: {labels: D.types, datasets: [{backgroundColor: COL, data: D.types.map(function (t) {
-    return +J.filter(function (j) { return j.type === t; }).reduce(function (a, j) { return a + j.hours; }, 0).toFixed(2); })}]},
-    options: {plugins: {legend: {position: 'right'}}}});
-  var cp = D.campuses.map(function (c) { return [c, J.filter(function (j) { return j.campus === c; }).length]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; });
-  $('c3w').style.height = Math.max(300, cp.length * 28 + 40) + 'px';
-  mk('c3', {type: 'bar', data: {labels: cp.map(function (x) { return x[0]; }), datasets: [{label: 'Jobs', backgroundColor: '#2a6fdb', data: cp.map(function (x) { return x[1]; })}]},
-    options: {indexAxis: 'y', plugins: {legend: {display: false}}, scales: {x: {beginAtZero: true, ticks: {precision: 0}}}}});
-  var dc = {}; J.forEach(function (j) { dc[j.sd] = (dc[j.sd] || 0) + 1; });
-  var dk = Object.keys(dc).sort();
-  mk('c4', {type: 'bar', data: {labels: dk, datasets: [{label: 'Jobs', backgroundColor: '#12b886', data: dk.map(function (d) { return dc[d]; })}]},
-    options: {plugins: {legend: {display: false}}, scales: {y: {beginAtZero: true, ticks: {precision: 0}}}}});
-
-  var gm = $('tg').value, g = {};
-  tr.forEach(function (j) { var key = gm === 'day' ? j.sd : gm === 'week' ? wkKey(j.sd) : j.sd.slice(0, 7); g[key] = g[key] || {km: 0, amt: 0}; g[key].km += j.km; g[key].amt += j.amt; });
-  var gk = Object.keys(g).sort();
-  mk('c5', {data: {labels: gk.map(function (x) { return gm === 'week' ? 'Wk ' + x : x; }), datasets: [
-    {type: 'bar', label: 'Total KM', backgroundColor: '#1a9bd7', yAxisID: 'y', data: gk.map(function (x) { return +g[x].km.toFixed(2); })},
-    {type: 'line', label: 'Amount (Rs.)', borderColor: '#f08c00', backgroundColor: '#f08c00', yAxisID: 'y1', tension: .25, data: gk.map(function (x) { return +g[x].amt.toFixed(2); })}]},
-    options: {scales: {y: {beginAtZero: true, title: {display: true, text: 'KM'}}, y1: {beginAtZero: true, position: 'right', grid: {drawOnChartArea: false}, title: {display: true, text: 'Rs.'}}}, plugins: {legend: {position: 'bottom'}}}});
-
-  var ps = D.staff.map(function (s) { var t = tr.filter(function (j) { return j.who === s; }); return {s: s, n: t.length, km: t.reduce(function (a, j) { return a + j.km; }, 0), amt: t.reduce(function (a, j) { return a + j.amt; }, 0)}; });
-  mk('c6', {type: 'bar', data: {labels: ps.map(function (x) { return x.s; }), datasets: [{label: 'Amount (Rs.)', backgroundColor: '#f08c00', data: ps.map(function (x) { return +x.amt.toFixed(2); })}]},
-    options: {plugins: {legend: {display: false}}, scales: {y: {beginAtZero: true}}}});
-  $('ptb').innerHTML = ps.map(function (x) { return '<tr><td>' + esc(x.s) + '</td><td class="num">' + x.n + '</td><td class="num">' + x.km.toFixed(2) + '</td><td class="num">' + rs(x.amt) + '</td></tr>'; }).join('');
-  $('ptf').innerHTML = '<tr><td>TOTAL</td><td class="num">' + tr.length + '</td><td class="num">' + km.toFixed(2) + '</td><td class="num">' + rs(amt) + '</td></tr>';
-}
-clearForm(); boot(); loadJobs();
-</script>
+  <iframe id="appFrame" title="Job Allocation app" class="hidden" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-read; clipboard-write"></iframe>
+  <script>
+    // Replace this placeholder with the deployed Apps Script Web App URL ending in /exec.
+    var APP_URL = 'https://script.google.com/a/macros/hhs.edu.pk/s/AKfycby7mgLHeqxxRaSmv-amr8LVvFB1pgrHa5ge71I8wk3e-ajVk5Zizc4sVFcWQpHjyWlM/exec';
+    var configured = /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec(?:\?.*)?$/.test(APP_URL);
+    if (configured) {
+      document.getElementById('openApp').href = APP_URL;
+      document.getElementById('appFrame').src = APP_URL;
+      document.getElementById('appFrame').classList.remove('hidden');
+      document.getElementById('notice').textContent = 'Use your authorized HHS Google account. If the embedded app does not load because your browser blocks third-party sign-in cookies, select “Open app in a new tab” above.';
+    } else {
+      document.getElementById('openApp').addEventListener('click', function(e){ e.preventDefault(); alert('First replace the Apps Script URL placeholder in index.html, then publish the GitHub Pages site.'); });
+    }
+  </script>
+</body>
+</html>
+';
+    var configured = /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec(?:\?.*)?$/.test(APP_URL);
+    if (configured) {
+      document.getElementById('openApp').href = APP_URL;
+      document.getElementById('appFrame').src = APP_URL;
+      document.getElementById('appFrame').classList.remove('hidden');
+      document.getElementById('notice').textContent = 'Use your authorized HHS Google account. If the embedded app does not load because your browser blocks third-party sign-in cookies, select “Open app in a new tab” above.';
+    } else {
+      document.getElementById('openApp').addEventListener('click', function(e){ e.preventDefault(); alert('First replace the Apps Script URL placeholder in index.html, then publish the GitHub Pages site.'); });
+    }
+  </script>
 </body>
 </html>
