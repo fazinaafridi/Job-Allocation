@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>HHS Job Allocation</title>
+  <title>Job Allocation</title>
   <style>
     *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1d2433;font:15px Arial,sans-serif}
     header{background:#14213d;color:#fff;padding:16px 22px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -20,14 +20,10 @@
     <h1>HHS Job Allocation</h1>
     <div class="actions">
       <a id="openApp" href="#" target="_blank" rel="noopener">Open app in a new tab</a>
-      <a class="secondary" href="https://accounts.google.com/" target="_blank" rel="noopener">Sign in to Google</a>
     </div>
   </header>
   <div id="notice" class="notice">
-    
-    Sign in with your authorized HHS Google account. Your existing spreadsheet remains the data store.
-  </div>
-  <iframe id="appFrame" title="Job Allocation app" class="hidden" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-read; clipboard-write"></iframe>
+      <iframe id="appFrame" title="Job Allocation app" class="hidden" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-read; clipboard-write"></iframe>
   <script>
     // Replace this placeholder with the deployed Apps Script Web App URL ending in /exec.
     var APP_URL = 'https://script.google.com/macros/s/AKfycbzP2N-d7Lyc9P6OWpEf00bsKbU4ZuYq-ffimJPhuNXJk2IWlcFcCANvJfP5WrmS5NVn/exec';
@@ -36,9 +32,9 @@
       document.getElementById('openApp').href = APP_URL;
       document.getElementById('appFrame').src = APP_URL;
       document.getElementById('appFrame').classList.remove('hidden');
-      document.getElementById('notice').textContent = 'Use your authorized HHS Google account. If the embedded app does not load because your browser blocks third-party sign-in cookies, select “Open app in a new tab” above.';
+      document.getElementById('notice').textContent = 'No HHS staff sign-in is required. If the embedded app does not load, select “Open app in a new tab” above.';
     } else {
-      document.getElementById('openApp').addEventListener('click', function(e){ e.preventDefault(); alert('First replace the Apps Script URL placeholder in index.html, then publish the GitHub Pages site.'); });
+      document.getElementById('openApp').addEventListener('click', function(e){ e.preventDefault(); alert('First replace the Apps Script URL placeholder in index.html, then publish the Cloudflare Pages site.'); });
     }
   </script>
 </body>
