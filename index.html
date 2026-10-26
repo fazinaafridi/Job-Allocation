@@ -32,8 +32,10 @@
       document.getElementById('openApp').href = APP_URL;
       document.getElementById('appFrame').src = APP_URL;
       document.getElementById('appFrame').classList.remove('hidden');
-      document.getElementById('notice').textContent = 'No HHS staff sign-in is required. If the embedded app does not load, select “Open app in a new tab” above.';
-    } else {
+      document.getElementById('notice').textContent = '';
+document.getElementById('notice').classList.add('hidden');
+    } 
+    else {
       document.getElementById('openApp').addEventListener('click', function(e){ e.preventDefault(); alert('First replace the Apps Script URL placeholder in index.html, then publish the Cloudflare Pages site.'); });
     }
   </script>
