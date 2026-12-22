@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-
+<base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -46,13 +46,6 @@ tfoot td{font-weight:bold;background:var(--soft)}
 .tag{padding:2px 9px;border-radius:10px;font-size:11px;font-weight:bold}
 .Active{background:#e3f6ea;color:#1b7f3b}.Cancelled{background:#eee;color:#666}
 .hide{display:none}
-#modal{position:fixed;inset:0;background:rgba(20,33,61,.55);z-index:50;overflow:auto;padding:24px 12px}
-#mbox{background:#fff;max-width:900px;max-height:calc(100vh - 48px);overflow-y:auto;overscroll-behavior:contain;margin:0 auto;border-radius:12px;padding:20px 22px}
-.sec{margin:14px 0 6px;font-weight:bold;color:var(--navy);border-bottom:2px solid var(--soft);padding-bottom:4px}
-.kv{display:grid;grid-template-columns:190px 1fr;gap:4px 12px;font-size:13px}.kv b{color:#243b63}
-.stg{padding:3px 10px;border-radius:10px;font-size:11px;font-weight:bold;background:#fff3cd;color:#8a6d00;white-space:nowrap}
-.stg.ok{background:#e3f6ea;color:#1b7f3b}.stg.bad{background:#fde8e8;color:#b91c1c}.late{color:#b91c1c;font-weight:bold}.early{color:#1b7f3b;font-weight:bold}
-@media(max-width:600px){.kv{grid-template-columns:1fr}}
 .muted{color:#6c757d;font-size:12px}
 </style>
 </head>
@@ -80,7 +73,7 @@ tfoot td{font-weight:bold;background:var(--soft)}
       <div><label>Travel</label><select id="dv" onchange="drawDash()"><option value="">All</option><option>Yes</option><option>No</option></select></div>
       <div><label>PR #</label><select id="dpr" onchange="drawDash()"><option value="">All</option><option value="with">With PR</option><option value="without">Without PR</option></select></div>
     </div>
-    <div class="row" style="margin-top:12px"><button class="btn x" onclick="resetDash()">Reset filters</button><button class="btn x" onclick="loadJobs(true)">Refresh data</button><span class="muted">KPIs, charts and tables follow these filters (active jobs, by start date).</span></div>
+    <div class="row" style="margin-top:12px"><button class="btn x" onclick="resetDash()">Reset filters</button><button class="btn x" onclick="loadJobs()">Refresh data</button><span class="muted">KPIs, charts and tables follow these filters (active jobs, by start date).</span></div>
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="grid">
@@ -143,64 +136,15 @@ tfoot td{font-weight:bold;background:var(--soft)}
     <div><label>Status</label><select id="fs" onchange="draw()"><option>Active</option><option>Cancelled</option><option>All</option></select></div>
     <div><label>From date</label><input type="date" id="ff" onchange="draw()"></div>
     <div><label>To date</label><input type="date" id="ft" onchange="draw()"></div>
-    <div><label>Stage</label><select id="fg" onchange="draw()"><option value="">All</option><option>Awaiting completion</option><option>Awaiting campus confirmation</option><option>Awaiting B&amp;M confirmation</option><option>Rejected – rework</option><option>Fully confirmed</option></select></div>
     <div><label>Search</label><input id="fq" oninput="draw()" placeholder="Job ID, PR #, text…"></div>
   </div>
-  <div class="row" style="margin:0 0 10px"><button class="btn x" onclick="loadJobs(true)">Refresh</button><span id="cnt" class="muted"></span></div>
-  <div class="tw"><table><thead><tr><th>Job ID</th><th>PR #</th><th>Assigned by</th><th>Person</th><th>Type</th><th>Scheduled</th><th>Actual</th><th>Delay</th><th>Campus</th><th>Travel</th><th>Stage</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="row" style="margin:0 0 10px"><button class="btn x" onclick="loadJobs()">Refresh</button><span id="cnt" class="muted"></span></div>
+  <div class="tw"><table><thead><tr><th>Job ID</th><th>PR #</th><th>Person</th><th>Type</th><th>Start</th><th>End</th><th>Campus</th><th>Travel</th><th>Hrs</th><th>Status</th><th>Description</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
 </section>
 </main>
 
-<div id="modal" class="hide" onclick="if(event.target===this)closeJob()"><div id="mbox"><div style="text-align:right"><button class="btn x" onclick="closeJob()">Close</button></div><div id="mbody"></div></div></div>
 <script>
-// IMPORTANT: paste the deployed Apps Script Web App URL here (ends in /exec).
-// Keep the URL in quotes. Deploy the Apps Script as a Web App before using this page.
-var GAS_API_URL = 'https://script.google.com/a/macros/hhs.edu.pk/s/AKfycbxnsXmYNjk9IvCjLf82UjATa04n-PiVGoa31ch8jS1IwPp8AXrl9nuxjKViEGwla5Undg/exec';
-var START_JOB = new URLSearchParams(window.location.search).get('job') || '';
-var API_SEQ = 0;
-
-function apiCall(action, args, onSuccess, onFailure) {
-  if (!GAS_API_URL || GAS_API_URL.indexOf('PASTE_') === 0) {
-    var setupError = new Error('Apps Script API URL is not configured. Open Index.html and set GAS_API_URL to your deployed Web App URL.');
-    if (onFailure) onFailure(setupError);
-    else alert(setupError.message);
-    return;
-  }
-  var callbackName = '__jobApiCallback' + (++API_SEQ);
-  var script = document.createElement('script');
-  var finished = false;
-  var timer = setTimeout(function () {
-    finish();
-    if (onFailure) onFailure(new Error('Apps Script did not respond. Check deployment access and the Web App URL.'));
-  }, 45000);
-  function finish() {
-    if (finished) return;
-    finished = true;
-    clearTimeout(timer);
-    if (script.parentNode) script.parentNode.removeChild(script);
-    try { delete window[callbackName]; } catch (e) { window[callbackName] = undefined; }
-  }
-  window[callbackName] = function (response) {
-    finish();
-    if (response && response.ok) {
-      if (onSuccess) onSuccess(response.data);
-    } else {
-      var err = new Error((response && response.error) || 'Apps Script request failed.');
-      if (onFailure) onFailure(err);
-      else alert(err.message);
-    }
-  };
-  script.onerror = function () {
-    finish();
-    if (onFailure) onFailure(new Error('Could not connect to Apps Script. Verify the Web App URL and deployment permissions.'));
-  };
-  var query = '?action=' + encodeURIComponent(action) +
-    '&callback=' + encodeURIComponent(callbackName) +
-    '&payload=' + encodeURIComponent(JSON.stringify(args == null ? null : args));
-  script.src = GAS_API_URL + query;
-  document.head.appendChild(script);
-}
-var D = {eligible: []}, JOBS = [], CH = {}, BOOT_LOADED = false, JOBS_LOADED = false, COL = ['#f4b400','#7b61ff','#1a9bd7','#20c997','#ef6c00','#8d6e63','#e64980','#495057'];
+var D = {eligible: []}, JOBS = [], CH = {}, COL = ['#f4b400','#7b61ff','#1a9bd7','#20c997','#ef6c00','#8d6e63','#e64980','#495057'];
 var $ = function (i) { return document.getElementById(i); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function fill(id, arr, first) { $(id).innerHTML = (first != null ? '<option value="">' + first + '</option>' : '') + arr.map(function (x) { return '<option>' + esc(x) + '</option>'; }).join(''); }
@@ -213,15 +157,13 @@ function busy(b) { ['subBtn', 'rsBtn'].forEach(function (i) { $(i).disabled = b;
 function tab(n) {
   ['dash', 'alloc', 'resch', 'jobs'].forEach(function (t) { $(t).classList.toggle('hide', t !== n); $('t-' + t).classList.toggle('on', t === n); });
   $('msg').className = '';
-  if (n === 'resch') boot(true);
+  if (n === 'resch') boot();
   if (n === 'jobs' || n === 'dash') loadJobs();
 }
 function tgl() { var y = $('travel').value === 'Yes'; document.querySelectorAll('.tv').forEach(function (e) { e.classList.toggle('hide', !y); }); }
 
-function boot(force) {
-  if (BOOT_LOADED && !force) return;
-  apiCall('apiBootstrap', null, function (d) {
-    BOOT_LOADED = true;
+function boot() {
+  google.script.run.withFailureHandler(fail).withSuccessHandler(function (d) {
     D = d; $('user').textContent = d.user;
     var keep = ['who','type','campus','dp','dt','dc','fp'].reduce(function (o, i) { o[i] = $(i).value; return o; }, {});
     fill('who', d.staff, 'Select…'); fill('type', d.types, 'Select…'); fill('campus', d.campuses, 'Select…');
@@ -234,7 +176,7 @@ function boot(force) {
     $('rj').value = cur; if ($('rj').value !== cur) { $('rinfo').classList.add('hide'); }
     if (!$('df').value) preset();
     drawDash();
-  }, fail);
+  }).apiBootstrap();
 }
 function clearForm() {
   ['who', 'type', 'campus', 'from', 'to', 'km', 'pr', 'desc'].forEach(function (i) { $(i).value = ''; });
@@ -245,9 +187,9 @@ function submitJob() {
     startDate: $('sd').value, startTime: $('st').value, endDate: $('ed').value, endTime: $('et').value,
     from: $('from').value.trim(), to: $('to').value.trim(), distance: $('km').value, pr: $('pr').value, desc: $('desc').value };
   busy(true);
-  apiCall('apiSubmitJob', p, function (r) {
-    busy(false); show(r.message, r.ok); if (r.ok) { clearForm(); loadJobs(true); }
-  }, fail);
+  google.script.run.withFailureHandler(fail).withSuccessHandler(function (r) {
+    busy(false); show(r.message, r.ok); if (r.ok) { clearForm(); boot(); loadJobs(); }
+  }).apiSubmitJob(p);
 }
 function pick() {
   var j = D.eligible.filter(function (x) { return x.jobId === $('rj').value; })[0], b = $('rinfo');
@@ -265,94 +207,30 @@ function resch() {
   if (!r) return show('Enter a reason for rescheduling.', false);
   if (!confirm('Reschedule ' + id + ' to ' + $('rsd').value + ' ' + $('rst').value + ' – ' + $('red').value + ' ' + $('ret').value + '?')) return;
   busy(true);
-  apiCall('apiReschedule', {jobId:id, startText:s, endText:e, reason:r}, function (m) {
-    busy(false); show(m, true); $('reason').value = ''; $('rinfo').classList.add('hide'); $('rj').value = ''; boot(true); loadJobs(true);
-  }, fail);
+  google.script.run.withFailureHandler(fail).withSuccessHandler(function (m) {
+    busy(false); show(m, true); $('reason').value = ''; $('rinfo').classList.add('hide'); $('rj').value = ''; boot(); loadJobs();
+  }).apiReschedule(id, s, e, r);
 }
 
 /* ---------- jobs + list ---------- */
-function loadJobs(force) {
-  if (JOBS_LOADED && !force) { draw(); drawDash(); return; }
-  apiCall('apiListJobs', null, function (r) {
-    JOBS = r; JOBS_LOADED = true; draw(); drawDash();
-  }, fail);
-}
-function stage(j) {
-  if (j.status === 'Cancelled') return 'Cancelled'; if (!j.cs) return 'Awaiting completion';
-  if (j.camp === 'Rejected' || j.bm === 'Rejected') return 'Rejected – rework';
-  if (j.camp !== 'Confirmed') return 'Awaiting campus confirmation'; if (j.bm !== 'Confirmed') return 'Awaiting B&M confirmation'; return 'Fully confirmed';
-}
-function stg(j) { var t = stage(j); return '<span class="stg ' + (t === 'Fully confirmed' ? 'ok' : /Rejected|Cancelled/.test(t) ? 'bad' : '') + '">' + esc(t) + '</span>'; }
-function dl(m) {
-  if (m == null) return '—'; if (Math.abs(m) <= 5) return '<span class="early">On time</span>';
-  var a = Math.abs(m), t = (a >= 60 ? Math.floor(a / 60) + 'h ' : '') + (a % 60 ? a % 60 + 'm' : '');
-  return '<span class="' + (m > 0 ? 'late' : 'early') + '">' + t.trim() + (m > 0 ? ' late' : ' early') + '</span>';
-}
+function loadJobs() { google.script.run.withFailureHandler(fail).withSuccessHandler(function (r) { JOBS = r; draw(); drawDash(); }).apiListJobs(); }
 function draw() {
-  var p = $('fp').value, st = $('fs').value, g = $('fg').value, q = $('fq').value.toLowerCase(), f = $('ff').value, t = $('ft').value;
+  var p = $('fp').value, st = $('fs').value, q = $('fq').value.toLowerCase(), f = $('ff').value, t = $('ft').value;
   var rows = JOBS.filter(function (j) {
-    return (!p || j.who === p) && (st === 'All' || j.status === st) && (!g || stage(j) === g) && (!f || j.sd >= f) && (!t || j.sd <= t) &&
-      (!q || (j.id + ' ' + j.pr + ' ' + j.who + ' ' + j.by + ' ' + j.type + ' ' + j.campus + ' ' + j.desc).toLowerCase().indexOf(q) >= 0);
+    return (!p || j.who === p) && (st === 'All' || j.status === st) && (!f || j.sd >= f) && (!t || j.sd <= t) &&
+      (!q || (j.id + ' ' + j.pr + ' ' + j.who + ' ' + j.type + ' ' + j.campus + ' ' + j.desc).toLowerCase().indexOf(q) >= 0);
   });
   $('cnt').textContent = rows.length + ' job(s)';
   $('tb').innerHTML = rows.map(function (j) {
-    return '<tr><td>' + esc(j.id) + '</td><td>' + esc(j.pr || '—') + '</td><td>' + esc(j.by || '—') + '</td><td>' + esc(j.who) + '</td><td>' + esc(j.type) + '</td><td>' + esc(j.sl) + ' → ' + esc(j.el) +
-      (j.resch ? '<br><span class="stg">Rescheduled</span>' : '') + '</td><td>' + (j.al ? esc(j.al) : '—') + '</td><td>' + dl(j.delay) + '</td><td>' + esc(j.campus) +
-      '</td><td>' + (j.travel === 'Yes' ? '✈ ' + esc(j.from + ' → ' + j.to) + '<br>' + j.km + ' KM · ' + rs(j.amt) : '—') + '</td><td>' + stg(j) + '</td><td style="white-space:nowrap"><button class="btn" style="padding:6px 12px;font-size:12px" onclick="openJob(\'' + esc(j.id) + '\')">Details</button> ' +
-      (j.status === 'Active' && !j.cs ? '<button class="btn r" onclick="cancelJob(\'' + esc(j.id) + '\')">Cancel</button>' : '') + '</td></tr>';
+    return '<tr><td>' + esc(j.id) + '</td><td>' + esc(j.pr || '—') + '</td><td>' + esc(j.who) + '</td><td>' + esc(j.type) + '</td><td>' + esc(j.sl) + '</td><td>' + esc(j.el) +
+      '</td><td>' + esc(j.campus) + '</td><td>' + (j.travel === 'Yes' ? '✈ ' + esc(j.from + ' → ' + j.to) + ' (' + j.km + ' KM, ' + rs(j.amt) + ')' : '—') +
+      '</td><td>' + esc(j.hours) + '</td><td><span class="tag ' + esc(j.status) + '">' + esc(j.status) + '</span></td><td>' + esc(j.desc) + '</td><td>' +
+      (j.status === 'Active' ? '<button class="btn r" onclick="cancelJob(\'' + esc(j.id) + '\')">Cancel</button>' : '') + '</td></tr>';
   }).join('');
-}
-
-/* ---------- job details, completion and confirmations ---------- */
-function kv(k, v) { return '<b>' + k + '</b><span>' + (v == null || v === '' ? '—' : v) + '</span>'; }
-function openJob(id) { $('mbody').innerHTML = '<p class=\"muted\" style=\"padding:18px\">Loading job details…</p>'; $('modal').classList.remove('hide'); apiCall('apiJobDetail', {jobId:id}, showJob, function(e){ closeJob(); fail(e); }); }
-function closeJob() { $('modal').classList.add('hide'); }
-function decide(who) { return !who.S ? '<span class="stg">Pending</span>' : '<span class="stg ' + (who.S === 'Confirmed' ? 'ok' : who.S === 'Rejected' ? 'bad' : '') + '">' + esc(who.S) + '</span>'; }
-function showJob(d) {
-  var h = '<h2 style="margin:0;color:#14213d">' + esc(d.id) + ' · ' + esc(d.type) + '</h2><div class="muted">' + esc(d.who) + ' · ' + esc(d.campus) + (d.pr ? ' · PR ' + esc(d.pr) : '') + (d.status === 'Cancelled' ? ' · CANCELLED' : '') + '</div>';
-  h += '<div class="sec">Assignment</div><div class="kv">' + kv('Assigned by', esc(d.by)) + kv('Assigned on', esc(d.createdAt)) + kv('Assigned to', esc(d.who)) + kv('Working hours', d.hours + ' h (office hours only)') + kv('Work to be done', esc(d.desc).replace(/\n/g, '<br>')) + '</div>';
-  h += '<div class="sec">Scheduled vs actual timing</div><div class="kv">' +
-    kv('Original schedule', esc(d.os) + ' → ' + esc(d.oe)) + kv('Current schedule', esc(d.ss) + ' → ' + esc(d.se)) +
-    kv('Actual', d.as ? esc(d.as) + ' → ' + esc(d.ae) : 'Not yet completed') +
-    kv('Start variance', d.as ? dl(d.delayStart) : '') + kv('Finish variance', d.as ? dl(d.delayEnd) : '') + kv('Delay reason', esc(d.delayReason)) + '</div>';
-  h += '<div class="sec">Rescheduling history (' + d.hist.length + ')</div>';
-  h += d.hist.length ? '<div class="tw"><table><thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th><th>By</th><th>Overlaps</th></tr></thead><tbody>' + d.hist.map(function (x) {
-    return '<tr><td>' + esc(x.at) + '</td><td>' + esc(x.os) + ' → ' + esc(x.oe) + '</td><td>' + esc(x.ns) + ' → ' + esc(x.ne) + '</td><td>' + esc(x.reason) + '</td><td>' + esc(x.by) + '</td><td>' + esc(x.conf || '—') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="muted">Never rescheduled.</div>';
-  h += '<div class="sec">Travel</div><div class="kv">' + (d.travel === 'Yes' ? kv('Route', esc(d.from) + ' → ' + esc(d.to)) + kv('Distance', d.km + ' KM') + kv('Rate / KM', rs(d.rate)) + kv('Travel amount', rs(d.amt)) : kv('Travel', 'Not required')) + '</div>';
-  h += '<div class="sec">Work completed</div>';
-  if (d.cstatus) h += '<div class="kv">' + kv('Status', esc(d.cstatus)) + kv('Details', esc(d.work).replace(/\n/g, '<br>')) + kv('Recorded by', esc(d.cby) + ' · ' + esc(d.cat)) + '</div>';
-  else h += '<div class="muted">Not yet recorded.</div>';
-  h += '<div class="sec">Confirmations</div><div class="kv">' +
-    kv('Campus manager' + (d.campusMgr ? ' (' + esc(d.campusMgr) + ')' : ' (not set in Settings)'), decide({S: d.campS}) + (d.campBy ? ' ' + esc(d.campBy) + ' · ' + esc(d.campAt) : '') + (d.campRem ? '<br>' + esc(d.campRem) : '')) +
-    kv('B&amp;M manager' + (d.bmMgrs ? ' (' + esc(d.bmMgrs) + ')' : ' (not set in Settings)'), decide({S: d.bmS}) + (d.bmBy ? ' ' + esc(d.bmBy) + ' · ' + esc(d.bmAt) : '') + (d.bmRem ? '<br>' + esc(d.bmRem) : '')) + '</div>';
-  if (d.canComplete) {
-    var s = d.sInput.split('T'), e = d.eInput.split('T');
-    h += '<div class="sec">' + (d.campS === 'Rejected' || d.bmS === 'Rejected' ? 'Rework – record completion again' : 'Mark work complete') + '</div><div class="fgrid">' +
-      '<div><label>Actual start date</label><input type="date" id="ca1" value="' + s[0] + '"></div><div><label>Actual start time</label><input type="time" id="ca2" value="' + s[1] + '"></div>' +
-      '<div><label>Actual end date</label><input type="date" id="ca3" value="' + e[0] + '"></div><div><label>Actual end time</label><input type="time" id="ca4" value="' + e[1] + '"></div>' +
-      '<div><label>Campus Manager Acknowledgment</label><select id="ca5"><option>Completed</option><option>Partially completed</option></select></div></div>' +
-      '<div style="margin-top:10px"><label>Work completed *</label><textarea id="ca6"></textarea></div><div style="margin-top:10px"><label>Delay reason (required if finished more than 15 min late)</label><input id="ca7"></div>' +
-      '<div class="row"><button class="btn g" onclick="completeJob(\'' + esc(d.id) + '\')">SAVE COMPLETION</button></div>';
-  }
-  [['campus', d.canCampus, 'Campus manager acknowledgment'], ['bm', d.canBm, 'B&amp;M manager confirmation']].forEach(function (c) {
-    if (c[1]) h += '<div class="sec">' + c[2] + '</div><label>Remarks (required if rejecting)</label><textarea id="rem_' + c[0] + '"></textarea><div class="row"><button class="btn g" onclick="confirmJob(\'' + esc(d.id) + '\',\'' + c[0] + '\',\'Confirmed\')">CONFIRM</button><button class="btn r" style="padding:11px 24px;font-size:14px" onclick="confirmJob(\'' + esc(d.id) + '\',\'' + c[0] + '\',\'Rejected\')">REJECT</button></div>';
-  });
-  $('mbody').innerHTML = h; $('modal').classList.remove('hide');
-}
-function completeJob(id) {
-  apiCall('apiCompleteJob', {jobId: id, asd: $('ca1').value, ast: $('ca2').value, aed: $('ca3').value, aet: $('ca4').value, status: $('ca5').value, work: $('ca6').value, delayReason: $('ca7').value},
-    function (m) { closeJob(); show(m, true); loadJobs(true); },
-    function (e) { alert((e && e.message) || e); });
-}
-function confirmJob(id, lvl, dec) {
-  if (!confirm(dec + ' ' + id + '?')) return;
-  apiCall('apiConfirm', {jobId:id, level:lvl, decision:dec, remarks:$('rem_' + lvl).value},
-    function (m) { closeJob(); show(m, true); loadJobs(true); },
-    function (e) { alert((e && e.message) || e); });
 }
 function cancelJob(id) {
   if (!confirm('Cancel ' + id + '? This frees the person\'s time slot.')) return;
-  apiCall('apiCancelJob', {jobId:id}, function (m) { show(m, true); loadJobs(true); boot(true); }, fail);
+  google.script.run.withFailureHandler(fail).withSuccessHandler(function (m) { show(m, true); loadJobs(); boot(); }).apiCancelJob(id);
 }
 
 /* ---------- dashboard ---------- */
@@ -382,14 +260,13 @@ function mk(id, cfg) {
 }
 function wkKey(s) { var d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
 function drawDash() {
-  if (typeof Chart === 'undefined' || !$('kpis') || !D.staff || $('dash').classList.contains('hide')) return;
+  if (typeof Chart === 'undefined' || !$('kpis') || !D.staff) return;
   var J = dj(), tr = J.filter(function (j) { return j.travel === 'Yes'; });
   var hrs = J.reduce(function (a, j) { return a + j.hours; }, 0), km = tr.reduce(function (a, j) { return a + j.km; }, 0), amt = tr.reduce(function (a, j) { return a + j.amt; }, 0);
   var persons = {}; J.forEach(function (j) { persons[j.who] = 1; });
   var k = [['TOTAL JOBS', J.length, '#2a6fdb'], ['TRAVEL JOBS ✈', tr.length, '#f08c00'], ['TOTAL HOURS', hrs.toFixed(1), '#12b886'],
     ['AVG HOURS / JOB', J.length ? (hrs / J.length).toFixed(1) : '0.0', '#7950f2'], ['PERSONS ENGAGED', Object.keys(persons).length, '#e64980'],
-    ['TRAVEL KM', km.toFixed(1), '#1a9bd7'], ['TRAVEL PAYABLE', rs(amt), '#495057'],
-    ['WORK COMPLETED', J.filter(function (j) { return j.cs; }).length, '#0b7285'], ['AWAITING CONFIRMATION', J.filter(function (j) { return /Awaiting (campus|B&M)/.test(stage(j)); }).length, '#c2255c'], ['FULLY CONFIRMED', J.filter(function (j) { return stage(j) === 'Fully confirmed'; }).length, '#2b8a3e']];
+    ['TRAVEL KM', km.toFixed(1), '#1a9bd7'], ['TRAVEL PAYABLE', rs(amt), '#495057']];
   $('kpis').innerHTML = k.map(function (x) { return '<div class="kpi" style="background:' + x[2] + '"><span>' + x[0] + '</span><b style="' + (String(x[1]).length > 9 ? 'font-size:19px;padding:6px 0' : '') + '">' + esc(x[1]) + '</b></div>'; }).join('');
 
   mk('c1', {type: 'bar', data: {labels: D.staff, datasets: D.types.map(function (t, i) { return {label: t, backgroundColor: COL[i % 8],
@@ -422,7 +299,6 @@ function drawDash() {
   $('ptf').innerHTML = '<tr><td>TOTAL</td><td class="num">' + tr.length + '</td><td class="num">' + km.toFixed(2) + '</td><td class="num">' + rs(amt) + '</td></tr>';
 }
 clearForm(); boot(); loadJobs();
-if (START_JOB) { tab('jobs'); openJob(START_JOB); }   // opened from an email button
 </script>
 </body>
 </html>
