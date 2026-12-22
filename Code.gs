@@ -11,11 +11,14 @@ const DAY_START_HOUR = 7;      // day-schedule grid starts at 07:00 and shows 14
 const LIST_HEAD = 65;          // dashboard job-list header row
 const TYPE_COLORS = ['#f4b400', '#7b61ff', '#1a9bd7', '#20c997', '#ef6c00', '#8d6e63', '#e64980', '#495057'];
 const LOG_HEAD = ['Job ID','Assigned To','Job Type','Start','End','Description','Campus','Travel Required',
-                  'Travel From','Travel To','Hours','Created At','Created By','Status','Type Code','PR #',
-                  'Distance (KM)','Rate per KM','Travel Amount','Delay Minutes','Delay Reason','Revised End','Delay Reported At'];
+                  'Travel From','Travel To','Working Hours','Created At','Created By','Status','Type Code','PR #',
+                  'Distance (KM)','Rate per KM','Travel Amount','Delay Minutes','Delay Reason','Revised End','Delay Reported At',
+                  'Actual Start','Actual End','Work Completed','Completion Status','Completed By','Completed At','Campus Confirmation','Campus Confirmed By','Campus Confirmed At','Campus Remarks','B&M Confirmation','B&M Confirmed By','B&M Confirmed At','B&M Remarks'];
 const LG = (col) => "'Job Log'!$" + col + '$2:$' + col + '$5000';   // bounded Job Log column reference
 const FMT_DT = 'dd-mmm-yyyy hh:mm';
 const MODE_RESCHEDULE = 'Reschedule Existing Job';
+// Explicit fallback for email deep links if Apps Script does not return the deployment URL.
+const WEB_APP_URL = 'https://script.google.com/a/macros/hhs.edu.pk/s/AKfycbwbm9_G5eoGfGOptNcVeewOLxMQrPlbGnxU0Mvw7DkLxrwpdgpLqs123jihDh9MNQlZag/exec';
 const NAVY = '#14213d', BLUE = '#2a6fdb', SOFT = '#eef2f9';
 
 const DEFAULTS = {
@@ -47,6 +50,8 @@ function onOpen() {
     .addItem('Apply PR # update (keeps existing jobs)', 'addPRSupport')
     .addItem('Apply Travel Payment update (keeps existing jobs)', 'addTravelSupport')
     .addItem('Apply Reschedule update (keeps existing jobs)', 'addRescheduleSupport')
+    .addItem('Apply Completion & Confirmation update (keeps existing jobs)', 'addCompletionSupport')
+    .addItem('Apply Office Hours update (recounts working hours)', 'addOfficeHoursSupport')
     .addItem('Refresh Travel Payments report', 'refreshTravelPayments')
     .addItem('Setup (first time only)', 'setup')
     .addItem('Install daily 7am email digest', 'installDigestTrigger')
@@ -773,13 +778,12 @@ function submitJob() {
       ui.alert('Rate per KM is not set', 'Please enter a rate greater than zero in Settings column G on the same row as "' + type + '".', ui.ButtonSet.OK);
       return;
     }
-    const hours = Math.round((end - start) / 36e5 * 100) / 100;
+    const hours = workingHours_(start, end);
     const travelAmount = travel === 'Yes' ? Math.round(distance * rate * 100) / 100 : 0;
     job = ['JOB-' + ('0000' + seq).slice(-4), who, type, start, end, desc, campus, travel,
            travel === 'Yes' ? from : '', travel === 'Yes' ? to : '', hours, new Date(), Session.getActiveUser().getEmail(), 'Active', code, pr,
            travel === 'Yes' ? distance : '', travel === 'Yes' ? rate : '', travelAmount];
     ss.getSheetByName(SH.LOG).appendRow(job);
-    rebuildTravelPayments_();
   } finally { lock.releaseLock(); }
 
   let mailMsg = 'emails sent.';
@@ -913,14 +917,13 @@ function saveRescheduleByJobId(jobId, startText, endText, reason) {
     // Update only the original row. New-job submission keeps its existing strict conflict validation.
     log.getRange(row,4).setValue(start).setNumberFormat(FMT_DT);
     log.getRange(row,5).setValue(end).setNumberFormat(FMT_DT);
-    log.getRange(row,11).setValue(Math.round((end-start)/3600000*100)/100);
+    log.getRange(row,11).setValue(workingHours_(start, end));
     log.getRange(row,20).setValue(Math.max(0, Number(job[19] || 0) + Math.round((end-oldEnd)/60000)));
     log.getRange(row,21).setValue((String(job[20] || '') ? String(job[20]) + '; ' : '') + 'Rescheduled: ' + reason);
     log.getRange(row,22).setValue(end).setNumberFormat(FMT_DT);
     log.getRange(row,23).setValue(new Date()).setNumberFormat(FMT_DT);
     try { sendRescheduleNotice_(job, oldStart, oldEnd, start, end, reason, conflicts, email); }
-    catch (e) { rebuildTravelPayments_(); throw new Error('The job was rescheduled and history saved, but the notification email could not be sent: ' + e.message); }
-    rebuildTravelPayments_();
+    catch (e) { throw new Error('The job was rescheduled and history saved, but the notification email could not be sent: ' + e.message); }
     const conflictSummary = conflicts.length ? ' Rescheduled with ' + conflicts.length + ' overlapping job(s); the team was emailed for follow-up.' : ' No overlapping jobs were detected; the team was notified.';
     return 'Saved ' + job[0] + '. New schedule: ' + fmt_(start) + ' – ' + fmt_(end) + '.' + conflictSummary + ' You may close this dialog.';
   } finally { lock.releaseLock(); }
@@ -932,11 +935,11 @@ function sendRescheduleNotice_(job, oldStart, oldEnd, newStart, newEnd, reason, 
   settings.getRange('A2:K100').getValues().forEach(r=>{if(r[10] && String(r[10]).includes('@'))toSet.add(String(r[10]).trim());});
   if (job[12] && String(job[12]).includes('@')) toSet.add(String(job[12]).trim());
   const to = [...toSet].join(','); if (!to) throw new Error('No notification recipients are configured in Settings column F or staff email column K.');
-  const hours = Math.round((newEnd - newStart) / 36e5 * 100) / 100;
+  const hours = workingHours_(newStart, newEnd);
   // Same layout as the new-job email, with the schedule change and reason added.
   const rows = emailRow_('Assigned To', esc_(job[1])) + emailRow_('Job Type', esc_(job[2])) + emailRow_('PR #', esc_(job[15]) || 'No PR') + emailRow_('Campus', esc_(job[6])) +
     emailRow_('Previous Start', fmt_(oldStart)) + emailRow_('Previous Completion', fmt_(oldEnd)) +
-    emailRow_('New Start', '<b>' + fmt_(newStart) + '</b>') + emailRow_('New Completion', '<b>' + fmt_(newEnd) + '</b>') + emailRow_('Duration', hours + ' hours') +
+    emailRow_('New Start', '<b>' + fmt_(newStart) + '</b>') + emailRow_('New Completion', '<b>' + fmt_(newEnd) + '</b>') + emailRow_('Working Hours', hours + ' hours (office hours only)') +
     emailRow_('Reason', esc_(reason).replace(/\n/g, '<br>')) +
     emailRow_('Travel Required', job[7] + (job[7] === 'Yes' ? ' (' + esc_(job[8]) + ' → ' + esc_(job[9]) + ')' : '')) +
     (job[7] === 'Yes' ? emailRow_('Distance', job[16] + ' KM') + emailRow_('Rate per KM', 'Rs. ' + job[17]) + emailRow_('Travel Amount', 'Rs. ' + job[18]) : '') +
@@ -973,7 +976,7 @@ function notify_(j, tag) {
   const to = recipients_(); if (!to) return;
   const label = tag || 'NEW JOB ASSIGNED';
   const rows = emailRow_('Assigned To', esc_(j[1])) + emailRow_('Job Type', esc_(j[2])) + emailRow_('PR #', esc_(j[15]) || 'No PR') + emailRow_('Campus', esc_(j[6])) +
-    emailRow_('Start', fmt_(j[3])) + emailRow_('Completion', fmt_(j[4])) + emailRow_('Duration', j[10] + ' hours') +
+    emailRow_('Start', fmt_(j[3])) + emailRow_('Completion', fmt_(j[4])) + emailRow_('Working Hours', j[10] + ' hours (office hours only)') +
     emailRow_('Travel Required', j[7] + (j[7] === 'Yes' ? ' (' + esc_(j[8]) + ' → ' + esc_(j[9]) + ')' : '')) +
     (j[7] === 'Yes' ? emailRow_('Distance', j[16] + ' KM') + emailRow_('Rate per KM', 'Rs. ' + j[17]) + emailRow_('Travel Amount', 'Rs. ' + j[18]) : '') +
     emailRow_('Description', esc_(j[5]).replace(/\n/g, '<br>')) + emailRow_('Created By', esc_(j[12]) || '-');
@@ -1010,8 +1013,11 @@ const BTN = {
  *  WEB APP FRONT-END (server side)  –  serves Index.html
  *  Deploy > New deployment > Web app (Execute as: User accessing the web app)
  * ==================================================================== */
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
+function doGet(e) {
+  const t = HtmlService.createTemplateFromFile('Index');
+  const j = String((e && e.parameter && e.parameter.job) || '').trim();
+  t.startJob = /^[A-Za-z0-9-]{1,30}$/.test(j) ? j : '';      // deep link from the email button: ?job=JOB-0001
+  return t.evaluate()
     .setTitle('Job Allocation')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -1027,16 +1033,18 @@ function apiBootstrap() {
 
 /* All jobs. Dates are sent as numbers/strings because google.script.run cannot return Date objects. */
 function apiListJobs() {
+  ensureCompletionCols_();
   const log = SpreadsheetApp.getActive().getSheetByName(SH.LOG);
   if (log.getLastRow() < 2) return [];
-  const ok = (x) => x instanceof Date && !isNaN(x.getTime());
   const num = (x) => (x === '' || x == null) ? 0 : Number(x) || 0;
-  return log.getRange(2, 1, log.getLastRow() - 1, 19).getValues().filter(r => r[0]).map(r => ({
-    id: String(r[0]), who: String(r[1]), type: String(r[2]),
-    s: ok(r[3]) ? r[3].getTime() : null, sd: ok(r[3]) ? Utilities.formatDate(r[3], tz_(), 'yyyy-MM-dd') : '',
-    sl: ok(r[3]) ? fmt_(r[3]) : '', el: ok(r[4]) ? fmt_(r[4]) : '',
-    desc: String(r[5] || ''), campus: String(r[6]), travel: String(r[7]), from: String(r[8] || ''), to: String(r[9] || ''),
-    hours: num(r[10]), status: String(r[13]), pr: String(r[15] || ''), km: num(r[16]), amt: num(r[18])
+  const mins = (a, b) => (okD_(a) && okD_(b)) ? Math.round((a - b) / 60000) : null;
+  return log.getRange(2, 1, log.getLastRow() - 1, 37).getValues().filter(r => r[0]).map(r => ({
+    id: String(r[0]), who: String(r[1]), type: String(r[2]), by: String(r[12] || ''),
+    s: okD_(r[3]) ? r[3].getTime() : null, sd: okD_(r[3]) ? Utilities.formatDate(r[3], tz_(), 'yyyy-MM-dd') : '',
+    sl: lblD_(r[3]), el: lblD_(r[4]), al: okD_(r[23]) ? fmt_(r[23]) + ' → ' + lblD_(r[24]) : '',
+    delay: mins(r[24], r[4]), desc: String(r[5] || ''), campus: String(r[6]), travel: String(r[7]), from: String(r[8] || ''), to: String(r[9] || ''),
+    hours: num(r[10]), status: String(r[13]), pr: String(r[15] || ''), km: num(r[16]), amt: num(r[18]),
+    resch: String(r[20] || '').indexOf('Rescheduled') >= 0, cs: String(r[26] || ''), camp: String(r[29] || ''), bm: String(r[33] || '')
   })).sort((a, b) => (b.s || 0) - (a.s || 0)).slice(0, 5000);
 }
 
@@ -1073,17 +1081,16 @@ function apiSubmitJob(p) {
       return bad('Rate per KM is not set in Settings column G for "' + p.type + '".');
     const props = PropertiesService.getDocumentProperties();
     const seq = (+props.getProperty('seq') || 0) + 1; props.setProperty('seq', String(seq));
-    const hours = Math.round((end - start) / 36e5 * 100) / 100;
+    const hours = workingHours_(start, end);
     const amount = travel === 'Yes' ? Math.round(distance * rate * 100) / 100 : 0;
     job = ['JOB-' + ('0000' + seq).slice(-4), p.who, p.type, start, end, desc, p.campus, travel,
            travel === 'Yes' ? p.from : '', travel === 'Yes' ? p.to : '', hours, new Date(), Session.getActiveUser().getEmail(), 'Active', code, pr,
            travel === 'Yes' ? distance : '', travel === 'Yes' ? rate : '', amount];
     ss.getSheetByName(SH.LOG).appendRow(job);
-    rebuildTravelPayments_();
   } finally { lock.releaseLock(); }
   let mail = 'Emails sent.';
   try { notify_(job); } catch (e) { mail = 'Email failed: ' + e.message; }
-  return { ok: true, message: job[0] + ' assigned to ' + p.who + '. ' + mail };
+  return { ok: true, message: job[0] + ' assigned to ' + p.who + ' (' + job[10] + ' working hours). ' + mail };
 }
 
 /* Reschedule: overlaps allowed and reported by email; start-time eligibility is re-checked inside. */
@@ -1102,8 +1109,249 @@ function apiCancelJob(jobId) {
     if (String(log.getRange(i + 2, 14).getValue()) !== 'Active') throw new Error('Only active jobs can be cancelled.');
     log.getRange(i + 2, 14).setValue('Cancelled');
     row = log.getRange(i + 2, 1, 1, 19).getValues()[0];
-    rebuildTravelPayments_();
   } finally { lock.releaseLock(); }
   try { notify_(row, 'JOB CANCELLED'); } catch (e) { return jobId + ' cancelled (email failed: ' + e.message + ').'; }
   return jobId + ' cancelled.';
+}
+
+
+/* ====================================================================
+ *  COMPLETION, ACTUAL TIMINGS, DELAY AND CAMPUS / B&M MANAGER CONFIRMATION
+ *  Job Log columns X:AK. Settings: column M = campus manager email (same row as the campus in
+ *  column D); column N = the B&M manager of that campus (same row). Confirmation needs the web app deployed with
+ *  "Execute as: User accessing the web app" so the confirmer's email can be verified.
+ * ==================================================================== */
+const COMP_HEAD = ['Actual Start','Actual End','Work Completed','Completion Status','Completed By','Completed At',
+  'Campus Confirmation','Campus Confirmed By','Campus Confirmed At','Campus Remarks','B&M Confirmation','B&M Confirmed By','B&M Confirmed At','B&M Remarks'];
+const lc_ = (s) => String(s || '').trim().toLowerCase();
+const okD_ = (x) => x instanceof Date && !isNaN(x.getTime());
+const lblD_ = (x) => okD_(x) ? fmt_(x) : '';
+
+function ensureCompletionCols_() {
+  const ss = SpreadsheetApp.getActive(), log = ss.getSheetByName(SH.LOG), set = ss.getSheetByName(SH.SET);
+  if (log.getMaxColumns() < 37) log.insertColumnsAfter(log.getMaxColumns(), 37 - log.getMaxColumns());
+  if (String(log.getRange(1, 24).getValue()) !== COMP_HEAD[0]) {
+    log.getRange(1, 24, 1, 14).setValues([COMP_HEAD]).setFontWeight('bold').setBackground(NAVY).setFontColor('#fff');
+    ['X:Y', 'AC:AC', 'AF:AF', 'AJ:AJ'].forEach(a => log.getRange(a).setNumberFormat(FMT_DT));
+    log.setColumnWidths(24, 14, 150); log.setColumnWidth(26, 320);
+  }
+  if (!set.getRange('M1').getValue()) {
+    set.getRange('M1:N1').setValues([['Campus Manager Email (same row as the campus in column D)', 'B&M Manager Email (same row as the campus in column D)']])
+      .setBackground(NAVY).setFontColor('#fff').setFontWeight('bold');
+    set.setColumnWidth(13, 300); set.setColumnWidth(14, 260);
+  }
+}
+
+/* Menu: Job Allocation > Apply Completion & Confirmation update */
+function addCompletionSupport() {
+  ensureCompletionCols_();
+  SpreadsheetApp.getActive().getSheetByName(SH.SET).getRange('M1:N1')
+    .setValues([['Campus Manager Email (same row as the campus in column D)', 'B&M Manager Email (same row as the campus in column D)']]);
+  SpreadsheetApp.getUi().alert('Done. Job Log columns X:AK now hold actual timings, work completed and the campus / B&M confirmations.\n\n' +
+    'Now fill Settings column M (campus manager email) and column N (the B&M manager responsible for that campus), both on the same row as the campus in column D.');
+}
+
+function rowOf_(jobId) {
+  ensureCompletionCols_();
+  const log = SpreadsheetApp.getActive().getSheetByName(SH.LOG), n = log.getLastRow();
+  if (n < 2) throw new Error('Job not found.');
+  const i = log.getRange(2, 1, n - 1, 1).getDisplayValues().map(r => String(r[0]).trim()).indexOf(String(jobId).trim());
+  if (i < 0) throw new Error('Job not found.');
+  return { log: log, row: i + 2 };
+}
+const jobAt_ = (log, row) => log.getRange(row, 1, 1, 37).getValues()[0];
+
+function managers_(campus) {
+  const s = SpreadsheetApp.getActive().getSheetByName(SH.SET);
+  const d = s.getRange('D2:D100').getValues(), m = s.getRange('M2:M100').getValues(), n = s.getRange('N2:N100').getValues();
+  let cm = '', found = false; const bm = [];
+  d.forEach((r, i) => {
+    if (found || String(r[0]).trim() !== campus) return;
+    found = true; cm = String(m[i][0] || '').trim();
+    String(n[i][0] || '').split(/[,;\s]+/).forEach(x => { if (x.indexOf('@') > 0) bm.push(x.trim()); });   // B&M manager of THIS campus only
+  });
+  return { campus: cm, bm: bm };
+}
+
+/* Everything about one job: who assigned, scheduled / original / actual, delay, reschedules, travel, work, confirmations */
+function apiJobDetail(jobId) {
+  const f = rowOf_(jobId), r = jobAt_(f.log, f.row), z = tz_();
+  const hist = []; let first = null;
+  const hs = SpreadsheetApp.getActive().getSheetByName('Reschedule History');
+  if (hs && hs.getLastRow() > 1) {
+    // Search only this job's history instead of downloading the entire history sheet.
+    const matches = hs.getRange(2, 2, hs.getLastRow() - 1, 1).createTextFinder(String(r[0]).trim()).matchEntireCell(true).findAll();
+    matches.forEach(cell => {
+      const h = hs.getRange(cell.getRow(), 1, 1, 11).getValues()[0];
+      if (!first) first = h;
+      hist.push({ at: lblD_(h[0]), os: lblD_(h[3]), oe: lblD_(h[4]), ns: lblD_(h[5]), ne: lblD_(h[6]), reason: String(h[7] || ''), by: String(h[8] || ''), conf: String(h[9] || '') });
+    });
+  }
+  const mins = (a, b) => (okD_(a) && okD_(b)) ? Math.round((a - b) / 60000) : null;
+  const me = lc_(Session.getActiveUser().getEmail()), mg = managers_(String(r[6]));
+  const camp = String(r[29] || ''), bm = String(r[33] || ''), done = !!r[26];
+  const inp = (x) => okD_(x) ? Utilities.formatDate(x, z, "yyyy-MM-dd'T'HH:mm") : '';
+  return {
+    id: String(r[0]), who: String(r[1]), type: String(r[2]), campus: String(r[6]), desc: String(r[5] || ''), pr: String(r[15] || ''),
+    status: String(r[13]), by: String(r[12] || ''), createdAt: lblD_(r[11]), hours: Number(r[10]) || 0,
+    ss: lblD_(r[3]), se: lblD_(r[4]), os: first ? lblD_(first[3]) : lblD_(r[3]), oe: first ? lblD_(first[4]) : lblD_(r[4]),
+    sInput: inp(r[3]), eInput: inp(r[4]),
+    as: lblD_(r[23]), ae: lblD_(r[24]), delayEnd: mins(r[24], r[4]), delayStart: mins(r[23], r[3]),
+    shift: first && okD_(first[4]) ? mins(r[4], first[4]) : 0, delayReason: String(r[20] || ''),
+    work: String(r[25] || ''), cstatus: String(r[26] || ''), cby: String(r[27] || ''), cat: lblD_(r[28]),
+    campS: camp, campBy: String(r[30] || ''), campAt: lblD_(r[31]), campRem: String(r[32] || ''),
+    bmS: bm, bmBy: String(r[34] || ''), bmAt: lblD_(r[35]), bmRem: String(r[36] || ''),
+    travel: String(r[7]), from: String(r[8] || ''), to: String(r[9] || ''), km: Number(r[16]) || 0, rate: Number(r[17]) || 0, amt: Number(r[18]) || 0,
+    hist: hist, campusMgr: mg.campus, bmMgrs: mg.bm.join(', '),
+    canComplete: String(r[13]) === 'Active' && (!done || camp === 'Rejected' || bm === 'Rejected'),
+    canCampus: !!me && done && camp === 'Pending' && me === lc_(mg.campus),
+    canBm: !!me && done && camp === 'Confirmed' && bm === 'Pending' && mg.bm.map(lc_).indexOf(me) >= 0
+  };
+}
+
+function mailSet_(extra) {
+  const s = new Set(recipients_().split(',').map(x => x.trim()).filter(Boolean));
+  (extra || []).forEach(x => { if (x && String(x).indexOf('@') > 0) s.add(String(x).trim()); });
+  return [...s].join(',');
+}
+function sendStage_(label, r, extraRows, extraTo) {
+  const to = mailSet_(extraTo); if (!to) return;
+  const rows = emailRow_('Assigned To', esc_(r[1])) + emailRow_('Job Type', esc_(r[2])) + emailRow_('Campus', esc_(r[6])) +
+    emailRow_('Assigned By', esc_(r[12]) || '-') + emailRow_('Scheduled', fmt_(r[3]) + ' → ' + fmt_(r[4])) + extraRows;
+  const url = ScriptApp.getService().getUrl() || WEB_APP_URL;
+  const deepLink = url.replace(/\/$/, '') + '?job=' + encodeURIComponent(r[0]);
+  const actionText = /AWAITING CAMPUS CONFIRMATION/i.test(label) ? 'Campus Manager Acknowledgment' :
+    /AWAITING B&M/i.test(label) ? 'B&amp;M Manager Confirmation' : 'Open Job Details';
+  const btn = '<p style="margin:18px 0"><a href="' + deepLink + '" style="background:#2a6fdb;color:#fff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block;font-family:Arial,sans-serif">' +
+    actionText + '</a></p><p style="font-size:12px;color:#777">Open the job using your own HHS Google account. Only the assigned manager can submit the acknowledgment.</p>';
+  MailApp.sendEmail({ to: to, subject: '[Job Allocation] ' + label + ' – ' + r[0] + ' – ' + r[1], htmlBody: emailCard_(label, r[0], rows, btn) });
+}
+
+function apiCompleteJob(p) {
+  const f = rowOf_(p.jobId), me = Session.getActiveUser().getEmail() || 'Unknown';
+  const parse = (d, t) => { try { return Utilities.parseDate(d + ' ' + t, tz_(), 'yyyy-MM-dd HH:mm'); } catch (e) { return null; } };
+  const as = parse(p.asd, p.ast), ae = parse(p.aed, p.aet), work = String(p.work || '').trim(), delay = String(p.delayReason || '').trim();
+  const st = p.status === 'Partially completed' ? 'Partially completed' : 'Completed';
+  if (!as || !ae) throw new Error('Enter the actual start and end date/time.');
+  if (ae <= as) throw new Error('Actual end must be after actual start.');
+  if (ae.getTime() > Date.now() + 300000) throw new Error('Actual end cannot be in the future.');
+  if (!work) throw new Error('Describe the work completed.');
+  const lock = LockService.getDocumentLock(); lock.waitLock(20000);
+  let r;
+  try {
+    r = jobAt_(f.log, f.row);
+    if (String(r[13]) !== 'Active') throw new Error('Only active jobs can be completed.');
+    if (r[26] && r[29] !== 'Rejected' && r[33] !== 'Rejected') throw new Error('Completion has already been recorded for this job.');
+    const late = Math.round((ae - new Date(r[4])) / 60000);
+    if (late > 15 && !delay) throw new Error('This job finished ' + late + ' minutes after its scheduled end. Please enter the delay reason.');
+    f.log.getRange(f.row, 24, 1, 14).setValues([[as, ae, work, st, me, new Date(), 'Pending', '', '', '', 'Pending', '', '', '']]);
+    if (late > 15) f.log.getRange(f.row, 21).setValue((String(r[20] || '') ? String(r[20]) + '; ' : '') + 'Late completion (' + late + ' min): ' + delay);
+    r = jobAt_(f.log, f.row);
+  } finally { lock.releaseLock(); }
+  const mg = managers_(String(r[6]));
+  try {
+    sendStage_('WORK COMPLETED – AWAITING CAMPUS CONFIRMATION', r,
+      emailRow_('Actual', fmt_(as) + ' → ' + fmt_(ae)) + emailRow_('Status', st) + emailRow_('Work Completed', esc_(work).replace(/\n/g, '<br>')) +
+      emailRow_('Completed By', esc_(me)), [mg.campus]);
+  } catch (e) { return r[0] + ' recorded as ' + st + ' (email failed: ' + e.message + ').'; }
+  return r[0] + ' recorded as ' + st + '. The campus manager has been asked to confirm.';
+}
+
+function apiConfirm(jobId, level, decision, remarks) {
+  const f = rowOf_(jobId), me = Session.getActiveUser().getEmail();
+  remarks = String(remarks || '').trim();
+  if (['campus', 'bm'].indexOf(level) < 0 || ['Confirmed', 'Rejected'].indexOf(decision) < 0) throw new Error('Invalid request.');
+  if (!me) throw new Error('Your email could not be verified. Deploy the web app with "Execute as: User accessing the web app".');
+  if (decision === 'Rejected' && !remarks) throw new Error('Enter remarks when rejecting.');
+  const lock = LockService.getDocumentLock(); lock.waitLock(20000);
+  let r;
+  try {
+    r = jobAt_(f.log, f.row);
+    if (!r[26]) throw new Error('The work has not been marked complete yet.');
+    const mg = managers_(String(r[6]));
+    if (level === 'campus') {
+      if (!mg.campus) throw new Error('No campus manager email is set in Settings column M for ' + r[6] + '.');
+      if (lc_(me) !== lc_(mg.campus)) throw new Error('Only the campus manager (' + mg.campus + ') can confirm this job.');
+      if (r[29] !== 'Pending') throw new Error('The campus decision has already been recorded.');
+      f.log.getRange(f.row, 30, 1, 4).setValues([[decision, me, new Date(), remarks]]);
+    } else {
+      if (r[29] !== 'Confirmed') throw new Error('The campus manager must confirm first.');
+      if (!mg.bm.length) throw new Error('No B&M manager email is set in Settings column N for ' + r[6] + '.');
+      if (mg.bm.map(lc_).indexOf(lc_(me)) < 0) throw new Error('Only a B&M manager (' + mg.bm.join(', ') + ') can confirm this job.');
+      if (r[33] !== 'Pending') throw new Error('The B&M decision has already been recorded.');
+      f.log.getRange(f.row, 34, 1, 4).setValues([[decision, me, new Date(), remarks]]);
+    }
+    r = jobAt_(f.log, f.row);
+  } finally { lock.releaseLock(); }
+  const who = level === 'campus' ? 'CAMPUS MANAGER' : 'B&M MANAGER';
+  const label = decision === 'Rejected' ? who + ' REJECTED – REWORK NEEDED' : level === 'campus' ? 'CAMPUS CONFIRMED – AWAITING B&M' : 'FULLY CONFIRMED BY B&M';
+  try {
+    sendStage_(label, r, emailRow_('Decision', decision) + emailRow_('By', esc_(me)) + emailRow_('Remarks', esc_(remarks).replace(/\n/g, '<br>') || '-'),
+      level === 'campus' && decision === 'Confirmed' ? managers_(String(r[6])).bm : []);
+  } catch (e) { return jobId + ' ' + decision.toLowerCase() + ' (email failed: ' + e.message + ').'; }
+  return jobId + ' ' + decision.toLowerCase() + ' by ' + who.toLowerCase() + '.';
+}
+
+
+/* ====================================================================
+ *  OFFICE HOURS  –  "Hours" now means WORKING hours only.
+ *  Settings: P2 = office start, Q2 = office end, R2 = weekly off day(s), S2:S100 = holiday dates.
+ *  A job from 14 to 16 Dec is counted only for the office hours of each working day in that range.
+ * ==================================================================== */
+function ensureOfficeHours_() {
+  const s = SpreadsheetApp.getActive().getSheetByName(SH.SET);
+  if (String(s.getRange('P1').getValue())) return;
+  s.getRange('P1:S1').setValues([['Office Start (HH:mm)', 'Office End (HH:mm)', 'Weekly Off Day(s)', 'Holidays (one date per row)']])
+    .setBackground(NAVY).setFontColor('#fff').setFontWeight('bold');
+  s.getRange('P2:R2').setNumberFormat('@').setValues([['08:00', '17:00', 'Sun']]);
+  s.getRange('S2:S100').setNumberFormat('dd-mmm-yyyy');
+  s.getRange('P3').setValue('e.g. 09:00 / 5:30 PM').setFontColor('#868e96').setFontStyle('italic');
+  s.getRange('R3').setValue('e.g. Sun  or  Sat, Sun  or  None').setFontColor('#868e96').setFontStyle('italic');
+  s.setColumnWidths(16, 4, 190);
+}
+function officeCfg_() {
+  ensureOfficeHours_();
+  const s = SpreadsheetApp.getActive().getSheetByName(SH.SET), z = tz_();
+  const v = s.getRange('P2:R2').getValues()[0];
+  let st = parseTime_(v[0]) || '08:00', en = parseTime_(v[1]) || '17:00';
+  if (en <= st) { st = '08:00'; en = '17:00'; }
+  const t = String(v[2] === '' ? 'sun' : v[2]).toLowerCase();
+  const off = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d, i) => t.indexOf(d) >= 0 ? i : -1).filter(i => i >= 0);
+  const hol = {};
+  s.getRange('S2:S100').getValues().forEach(r => {
+    const x = r[0]; if (x === '' || x == null) return;
+    const d = x instanceof Date ? x : new Date(x);
+    if (!isNaN(d.getTime())) hol[Utilities.formatDate(d, z, 'yyyy-MM-dd')] = 1;
+  });
+  return { st: st, en: en, off: off, hol: hol };
+}
+/* Hours between start and end that fall inside office hours on working days (weekly off + holidays excluded). */
+function workingHours_(start, end, cfg) {
+  cfg = cfg || officeCfg_();
+  const z = tz_(), last = Utilities.formatDate(end, z, 'yyyy-MM-dd');
+  let d = Utilities.parseDate(Utilities.formatDate(start, z, 'yyyy-MM-dd') + ' 12:00', z, 'yyyy-MM-dd HH:mm'), total = 0;
+  for (let i = 0; i < 400; i++) {
+    const ds = Utilities.formatDate(d, z, 'yyyy-MM-dd');
+    if (ds > last) break;
+    const dow = Number(Utilities.formatDate(d, z, 'u')) % 7;   // 0 = Sunday
+    if (cfg.off.indexOf(dow) < 0 && !cfg.hol[ds]) {
+      const os = Utilities.parseDate(ds + ' ' + cfg.st, z, 'yyyy-MM-dd HH:mm'), oe = Utilities.parseDate(ds + ' ' + cfg.en, z, 'yyyy-MM-dd HH:mm');
+      const a = Math.max(start.getTime(), os.getTime()), b = Math.min(end.getTime(), oe.getTime());
+      if (b > a) total += b - a;
+    }
+    d = new Date(d.getTime() + 864e5);
+  }
+  return Math.round(total / 36e5 * 100) / 100;
+}
+/* Menu: Job Allocation > Apply Office Hours update. Re-counts hours of ALL existing jobs. */
+function addOfficeHoursSupport() {
+  const log = SpreadsheetApp.getActive().getSheetByName(SH.LOG), cfg = officeCfg_();
+  log.getRange('K1').setValue('Working Hours');
+  const n = log.getLastRow() - 1;
+  if (n > 0) {
+    const v = log.getRange(2, 4, n, 2).getValues();
+    log.getRange(2, 11, n, 1).setValues(v.map(r => [okD_(r[0]) && okD_(r[1]) ? workingHours_(r[0], r[1], cfg) : '']));
+  }
+  SpreadsheetApp.getUi().alert('Working hours recalculated for ' + Math.max(n, 0) + ' job(s).\n\nOffice hours: ' + cfg.st + ' – ' + cfg.en +
+    '\nChange them any time in Settings columns P:S (weekly off day and holidays too), then run this menu item again to re-count old jobs.');
 }
