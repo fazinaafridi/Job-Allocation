@@ -18,7 +18,7 @@ const LG = (col) => "'Job Log'!$" + col + '$2:$' + col + '$5000';   // bounded J
 const FMT_DT = 'dd-mmm-yyyy hh:mm';
 const MODE_RESCHEDULE = 'Reschedule Existing Job';
 // Explicit fallback for email deep links if Apps Script does not return the deployment URL.
-const WEB_APP_URL = 'https://script.google.com/a/macros/hhs.edu.pk/s/AKfycbwbm9_G5eoGfGOptNcVeewOLxMQrPlbGnxU0Mvw7DkLxrwpdgpLqs123jihDh9MNQlZag/exec';
+const WEB_APP_URL = 'https://script.google.com/a/macros/hhs.edu.pk/s/AKfycbzxuSoWTsXNSbjigd2dpyZ-UYraEdq67PNbRpdR1DyPP4ITzmQBW8b12q3niVLfLsnAkg/exec';
 const NAVY = '#14213d', BLUE = '#2a6fdb', SOFT = '#eef2f9';
 
 const DEFAULTS = {
