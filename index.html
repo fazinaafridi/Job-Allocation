@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-<base target="_top">
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -153,7 +153,53 @@ tfoot td{font-weight:bold;background:var(--soft)}
 
 <div id="modal" class="hide" onclick="if(event.target===this)closeJob()"><div id="mbox"><div style="text-align:right"><button class="btn x" onclick="closeJob()">Close</button></div><div id="mbody"></div></div></div>
 <script>
-var START_JOB = <?!= JSON.stringify(startJob) ?>;
+// IMPORTANT: paste the deployed Apps Script Web App URL here (ends in /exec).
+// Keep the URL in quotes. Deploy the Apps Script as a Web App before using this page.
+var GAS_API_URL = 'https://script.google.com/a/macros/hhs.edu.pk/s/AKfycbzZl89SNr5yGL_Gc5jZ0ef4DXGyS0ZiHaupgm07ZW1jxWx_0gfY7Oj1JuSe06ThZtZC/exec';
+var START_JOB = new URLSearchParams(window.location.search).get('job') || '';
+var API_SEQ = 0;
+
+function apiCall(action, args, onSuccess, onFailure) {
+  if (!GAS_API_URL || GAS_API_URL.indexOf('PASTE_') === 0) {
+    var setupError = new Error('Apps Script API URL is not configured. Open Index.html and set GAS_API_URL to your deployed Web App URL.');
+    if (onFailure) onFailure(setupError);
+    else alert(setupError.message);
+    return;
+  }
+  var callbackName = '__jobApiCallback' + (++API_SEQ);
+  var script = document.createElement('script');
+  var finished = false;
+  var timer = setTimeout(function () {
+    finish();
+    if (onFailure) onFailure(new Error('Apps Script did not respond. Check deployment access and the Web App URL.'));
+  }, 45000);
+  function finish() {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    if (script.parentNode) script.parentNode.removeChild(script);
+    try { delete window[callbackName]; } catch (e) { window[callbackName] = undefined; }
+  }
+  window[callbackName] = function (response) {
+    finish();
+    if (response && response.ok) {
+      if (onSuccess) onSuccess(response.data);
+    } else {
+      var err = new Error((response && response.error) || 'Apps Script request failed.');
+      if (onFailure) onFailure(err);
+      else alert(err.message);
+    }
+  };
+  script.onerror = function () {
+    finish();
+    if (onFailure) onFailure(new Error('Could not connect to Apps Script. Verify the Web App URL and deployment permissions.'));
+  };
+  var query = '?action=' + encodeURIComponent(action) +
+    '&callback=' + encodeURIComponent(callbackName) +
+    '&payload=' + encodeURIComponent(JSON.stringify(args == null ? null : args));
+  script.src = GAS_API_URL + query;
+  document.head.appendChild(script);
+}
 var D = {eligible: []}, JOBS = [], CH = {}, BOOT_LOADED = false, JOBS_LOADED = false, COL = ['#f4b400','#7b61ff','#1a9bd7','#20c997','#ef6c00','#8d6e63','#e64980','#495057'];
 var $ = function (i) { return document.getElementById(i); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
@@ -174,7 +220,7 @@ function tgl() { var y = $('travel').value === 'Yes'; document.querySelectorAll(
 
 function boot(force) {
   if (BOOT_LOADED && !force) return;
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (d) {
+  apiCall('apiBootstrap', null, function (d) {
     BOOT_LOADED = true;
     D = d; $('user').textContent = d.user;
     var keep = ['who','type','campus','dp','dt','dc','fp'].reduce(function (o, i) { o[i] = $(i).value; return o; }, {});
@@ -188,7 +234,7 @@ function boot(force) {
     $('rj').value = cur; if ($('rj').value !== cur) { $('rinfo').classList.add('hide'); }
     if (!$('df').value) preset();
     drawDash();
-  }).apiBootstrap();
+  }, fail);
 }
 function clearForm() {
   ['who', 'type', 'campus', 'from', 'to', 'km', 'pr', 'desc'].forEach(function (i) { $(i).value = ''; });
@@ -199,9 +245,9 @@ function submitJob() {
     startDate: $('sd').value, startTime: $('st').value, endDate: $('ed').value, endTime: $('et').value,
     from: $('from').value.trim(), to: $('to').value.trim(), distance: $('km').value, pr: $('pr').value, desc: $('desc').value };
   busy(true);
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (r) {
+  apiCall('apiSubmitJob', p, function (r) {
     busy(false); show(r.message, r.ok); if (r.ok) { clearForm(); loadJobs(true); }
-  }).apiSubmitJob(p);
+  }, fail);
 }
 function pick() {
   var j = D.eligible.filter(function (x) { return x.jobId === $('rj').value; })[0], b = $('rinfo');
@@ -219,17 +265,17 @@ function resch() {
   if (!r) return show('Enter a reason for rescheduling.', false);
   if (!confirm('Reschedule ' + id + ' to ' + $('rsd').value + ' ' + $('rst').value + ' – ' + $('red').value + ' ' + $('ret').value + '?')) return;
   busy(true);
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (m) {
+  apiCall('apiReschedule', {jobId:id, startText:s, endText:e, reason:r}, function (m) {
     busy(false); show(m, true); $('reason').value = ''; $('rinfo').classList.add('hide'); $('rj').value = ''; boot(true); loadJobs(true);
-  }).apiReschedule(id, s, e, r);
+  }, fail);
 }
 
 /* ---------- jobs + list ---------- */
 function loadJobs(force) {
   if (JOBS_LOADED && !force) { draw(); drawDash(); return; }
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (r) {
+  apiCall('apiListJobs', null, function (r) {
     JOBS = r; JOBS_LOADED = true; draw(); drawDash();
-  }).apiListJobs();
+  }, fail);
 }
 function stage(j) {
   if (j.status === 'Cancelled') return 'Cancelled'; if (!j.cs) return 'Awaiting completion';
@@ -259,7 +305,7 @@ function draw() {
 
 /* ---------- job details, completion and confirmations ---------- */
 function kv(k, v) { return '<b>' + k + '</b><span>' + (v == null || v === '' ? '—' : v) + '</span>'; }
-function openJob(id) { $('mbody').innerHTML = '<p class=\"muted\" style=\"padding:18px\">Loading job details…</p>'; $('modal').classList.remove('hide'); google.script.run.withFailureHandler(function(e){ closeJob(); fail(e); }).withSuccessHandler(showJob).apiJobDetail(id); }
+function openJob(id) { $('mbody').innerHTML = '<p class=\"muted\" style=\"padding:18px\">Loading job details…</p>'; $('modal').classList.remove('hide'); apiCall('apiJobDetail', {jobId:id}, showJob, function(e){ closeJob(); fail(e); }); }
 function closeJob() { $('modal').classList.add('hide'); }
 function decide(who) { return !who.S ? '<span class="stg">Pending</span>' : '<span class="stg ' + (who.S === 'Confirmed' ? 'ok' : who.S === 'Rejected' ? 'bad' : '') + '">' + esc(who.S) + '</span>'; }
 function showJob(d) {
@@ -294,17 +340,19 @@ function showJob(d) {
   $('mbody').innerHTML = h; $('modal').classList.remove('hide');
 }
 function completeJob(id) {
-  google.script.run.withFailureHandler(function (e) { alert((e && e.message) || e); }).withSuccessHandler(function (m) { closeJob(); show(m, true); loadJobs(true); })
-    .apiCompleteJob({jobId: id, asd: $('ca1').value, ast: $('ca2').value, aed: $('ca3').value, aet: $('ca4').value, status: $('ca5').value, work: $('ca6').value, delayReason: $('ca7').value});
+  apiCall('apiCompleteJob', {jobId: id, asd: $('ca1').value, ast: $('ca2').value, aed: $('ca3').value, aet: $('ca4').value, status: $('ca5').value, work: $('ca6').value, delayReason: $('ca7').value},
+    function (m) { closeJob(); show(m, true); loadJobs(true); },
+    function (e) { alert((e && e.message) || e); });
 }
 function confirmJob(id, lvl, dec) {
   if (!confirm(dec + ' ' + id + '?')) return;
-  google.script.run.withFailureHandler(function (e) { alert((e && e.message) || e); }).withSuccessHandler(function (m) { closeJob(); show(m, true); loadJobs(true); })
-    .apiConfirm(id, lvl, dec, $('rem_' + lvl).value);
+  apiCall('apiConfirm', {jobId:id, level:lvl, decision:dec, remarks:$('rem_' + lvl).value},
+    function (m) { closeJob(); show(m, true); loadJobs(true); },
+    function (e) { alert((e && e.message) || e); });
 }
 function cancelJob(id) {
   if (!confirm('Cancel ' + id + '? This frees the person\'s time slot.')) return;
-  google.script.run.withFailureHandler(fail).withSuccessHandler(function (m) { show(m, true); loadJobs(true); boot(true); }).apiCancelJob(id);
+  apiCall('apiCancelJob', {jobId:id}, function (m) { show(m, true); loadJobs(true); boot(true); }, fail);
 }
 
 /* ---------- dashboard ---------- */
